@@ -28,14 +28,12 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, ComboBox, CompactSpinBox, F
 
 import i18n
 import wifi_channels as wc
-from espsdr import RATES
+from espsdr import RATE_CODES, RATES
 from i18n import bind, tr
-from sdr_core import HERE, SWEEP_STEP_MHZ, WF_ROWS, Worker, channel_activity, default_cfg
+from sdr_core import BW_MHZ, HERE, SWEEP_STEP_MHZ, WF_ROWS, Worker, channel_activity, default_cfg
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=False)
 
-RATE_LABELS = [f"{v // 1_000_000} MS/s" for v in RATES.values()]
-BW_CHOICES = ["最大", "11", "16", "20", "24", "30", "40", "48"]
 LO_CHOICES = ["0", "+12", "-12", "+16", "-16"]
 STAT_CAPTIONS = ("中心周波数", "取得レート", "RMS", "クリップ", "ゲイン")
 CMAPS = ["turbo", "inferno", "viridis", "magma", "plasma"]
@@ -272,12 +270,11 @@ class SdrPage(QWidget):
         # Receiver (incl. gain)
         s = Section("受信")
         self.rate_box, self.ns_box, self.fft_box, self.bw_box, self.lo_box = (ComboBox() for _ in range(5))
-        self.rate_box.addItems(RATE_LABELS)
+        self.fill_rx_choices(RATES, BW_MHZ)
         self.ns_box.addItems(["2048", "4096", "8192", "16380"])
         self.ns_box.setCurrentText("4096")
         self.fft_box.addItems(["256", "512", "1024", "2048"])
         self.fft_box.setCurrentText("512")
-        self.bw_box.addItems([tr(b) if b == "最大" else f"{b} MHz" for b in BW_CHOICES])
         self.lo_box.addItems([f"{x} MHz" for x in LO_CHOICES])
         for cb in (self.rate_box, self.ns_box, self.fft_box, self.bw_box, self.lo_box):
             cb.setMinimumWidth(0)
@@ -481,6 +478,31 @@ class SdrPage(QWidget):
         self.reset_display()
         self.setup_bottom()
 
+    def fill_rx_choices(self, rates, bws):
+        self.rate_box.clear()
+        self.rate_box.addItems([label for label, k in RATE_CODES.items() if k in rates])
+        self.bws = list(bws)
+        self.bw_box.clear()
+        self.bw_box.addItems([f"{b} MHz" if b else tr("最大") for b in self.bws])
+
+    def fit_to_chip(self, m):
+        """Offer only what the connected chip can do. Worker.fit_cfg has already corrected cfg."""
+        chip = m["chip"]
+        self.band_seg.widget("5 GHz").setVisible("5 GHz" in chip.bands)
+        if self.band_seg.currentRouteKey() != self.get_cfg("band"):
+            self.on_band(self.get_cfg("band"), set_freq=False)
+        self._sync = True
+        self.freq_spin.setRange(*chip.tune_mhz)
+        self.freq_spin.setValue(self.get_cfg("freq"))
+        self.fill_rx_choices(m["rates"], m["bws"])
+        self.rate_box.setCurrentIndex(m["rates"].index(self.get_cfg("rate")))
+        self.bw_box.setCurrentIndex(m["bws"].index(self.get_cfg("bw")))
+        if m["limits"].get("gain"):
+            self.gain_sl.setRange(*m["limits"]["gain"][:2])
+        self.gain_sl.setValue(self.get_cfg("manual_gain"))
+        self._sync = False
+        self.window().setWindowTitle(f"{chip.name} Wi-Fi SDR")
+
     def on_band(self, band, set_freq=True):
         self.band_seg.setCurrentItem(band)
         self.presets = wc.channel_presets(band)
@@ -533,10 +555,8 @@ class SdrPage(QWidget):
     def on_rx(self):
         if self._sync:
             return
-        rate = RATE_LABELS.index(self.rate_box.currentText())
-        bw = BW_CHOICES[max(0, self.bw_box.currentIndex())]
-        self.set_cfg(rate=list(RATES)[rate], nsamp=int(self.ns_box.currentText()),
-                     nfft=int(self.fft_box.currentText()), bw=0 if bw == "最大" else int(bw),
+        self.set_cfg(rate=RATE_CODES[self.rate_box.currentText()], nsamp=int(self.ns_box.currentText()),
+                     nfft=int(self.fft_box.currentText()), bw=self.bws[max(0, self.bw_box.currentIndex())],
                      lo_offset=int(LO_CHOICES[max(0, self.lo_box.currentIndex())]))
         self.reset_display()
 
@@ -601,7 +621,7 @@ class SdrPage(QWidget):
             self.set_marker(None)
         elif ev.button() == Qt.LeftButton and ev.double():
             # double click tunes there (this resets averaging / peak hold)
-            self.freq_spin.setValue(max(100, min(6000, int(round(x)))))
+            self.freq_spin.setValue(int(round(x)))  # the spin box clamps to the chip's range
             self.on_freq()  # also when the value is unchanged (e.g. leaving sweep)
         elif ev.button() == Qt.LeftButton:
             self.set_marker(x)
@@ -782,9 +802,7 @@ class SdrPage(QWidget):
                 elif k == "connected":
                     self.set_connected_ui("on")
                     self.device_page.set_connected(m)
-                    lim = m["limits"]
-                    if lim.get("gain"):
-                        self.gain_sl.setMaximum(lim["gain"][1])
+                    self.fit_to_chip(m)
                     InfoBar.success(tr("接続しました"), f"{m['port']}   {m['info']}", duration=2500,
                                     parent=self.window())
                 elif k == "disconnected":
@@ -982,7 +1000,7 @@ class SettingsPage(QWidget):
         s = Section("このアプリについて")
         about = BodyLabel()
         bind(about.setText,
-             "ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、2.4 GHz / 5 GHz 帯を表示します。\n"
+             "ESP32-C5 (2.4 / 5 GHz) または ESP32-S3 (2.4 GHz) の内蔵 Wi-Fi 無線を SDR として使います。\n"
              "ファームウェア: ESPARGOS ESP-SDR (GPL-3.0)  https://github.com/ESPARGOS/esp-sdr\n"
              "dBFS は未校正の相対値です。受信のみで、送信は行いません。")
         about.setWordWrap(True)

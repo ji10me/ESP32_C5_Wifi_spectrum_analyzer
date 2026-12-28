@@ -4,6 +4,7 @@
 
 A PC app that uses the built-in Wi-Fi 6 dual-band radio of the ESP32-C5 as an SDR and shows the
 spectrum, waterfall and packet bursts of the 2.4 GHz and 5 GHz bands.
+An ESP32-S3 also works, for 2.4 GHz only (see [Supported chips](#supported-chips)).
 
 - Firmware: the official prebuilt images of [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0)
 - PC app: Python (PySide6 + PySide6-Fluent-Widgets + pyqtgraph; the classic version uses tkinter + matplotlib) — the code in this repository
@@ -24,7 +25,8 @@ spectrum, waterfall and packet bursts of the 2.4 GHz and 5 GHz bands.
 
 ## Quick start
 
-**You need**: an ESP32-C5 development board (2 MB flash or more), a USB cable, and a PC with Python 3.10 or later (tested on Windows)
+**You need**: an ESP32-C5 or ESP32-S3 development board (2 MB flash or more), a USB cable, and a PC with Python 3.10 or later
+(tested on Windows with the C5 and on macOS with the S3)
 
 1. **Install the libraries** (first time only)
    ```powershell
@@ -32,10 +34,13 @@ spectrum, waterfall and packet bursts of the 2.4 GHz and 5 GHz bands.
    ```
 2. **Connect the board**: plug the board's "USB" port (native USB) into the PC and look up its COM port (e.g. in Device Manager).
    **The COM port number differs from PC to PC** (and can change with the USB socket you use). `COM6` / `COM7` in this README are only examples; use the number shown on your PC.
+   On macOS the port looks like `/dev/cu.usbmodem101` (list them with `ls /dev/cu.usbmodem*`).
 3. **Flash the firmware** (first time only): the official images are downloaded automatically, checked against their SHA-256 and written.
    ```powershell
    python flash_c5.py COM7      # replace COM7 with your port
+   python flash_c5.py COM7 --chip esp32s3   # for an ESP32-S3
    ```
+   This replaces the program on the board. If the chip is not the one given by `--chip`, esptool stops without writing.
 4. **Start the app**: the port is detected automatically. You can also double-click `run_sdr.bat`.
    ```powershell
    python sdr_fluent.py
@@ -61,7 +66,7 @@ or give the port explicitly, e.g. `python sdr_fluent.py COM7`.
 | `espsdr.py` | Driver for the ESP-SDR serial protocol (`INFO` / `FREQ` / `GAIN` / `BANDWIDTH` / `CAP16` etc.) |
 | `i18n.py` | UI language (Japanese / English): translation table and run-time switching (shared by both GUIs) |
 | `wifi_channels.py` | 2.4 / 5 GHz Wi-Fi channel tables (20/40/80/160 MHz, U-NII-1 to 4) |
-| `flash_c5.py` | Flashes the firmware onto the ESP32-C5 (with SHA-256 check) |
+| `flash_c5.py` | Flashes the firmware onto the ESP32-C5 or ESP32-S3 (with SHA-256 check) |
 | `run_sdr.bat` / `run_sdr_classic.bat` | Launchers for the Fluent / classic version |
 | `firmware/` | Firmware images (downloaded from the official site by `flash_c5.py`; not in the repository) |
 | `recordings/` | I/Q data saved with **Save I/Q** (not in the repository) |
@@ -76,13 +81,28 @@ or give the port explicitly, e.g. `python sdr_fluent.py COM7`.
 - **Click**: place a marker showing frequency, channel, mean level and peak (dBFS), updated live; drag to move it
 - **Double-click**: tune to that frequency (resets average and peak) / **Right-click**: remove the marker
 
+## Supported chips
+
+| | ESP32-C5 | ESP32-S3 |
+| --- | --- | --- |
+| Bands | 2.4 GHz and 5 GHz | 2.4 GHz |
+| Sample rates | 80/40/20/10/8/4 MS/s | 80/40/16 MS/s |
+| Analog bandwidth | 11–48 MHz | 13–69 MHz |
+| Tuning range in the app | 100–6000 MHz | 1850–2750 MHz |
+| Flash command | `flash_c5.py PORT` | `flash_c5.py PORT --chip esp32s3` |
+
+The app asks the connected board what it is (`INFO`) and what it can do (`LIMITS?`), and offers only those settings.
+The firmware accepts any frequency from 100 to 6000 MHz, but the S3 receives only around 2.4 GHz
+([measured range](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/rx-controls.md#measured-reception-range)), so the app limits its tuning.
+
 ## Usage (command details)
 
 Replace `COM6` / `COM7` below with your own COM port (the number differs from PC to PC).
 
 ```powershell
 pip install -r requirements.txt     # first time only
-python flash_c5.py COM6             # first time only: download and flash the firmware
+python flash_c5.py COM6             # first time only: download and flash the firmware (ESP32-C5)
+python flash_c5.py COM6 --chip esp32s3  # the same for an ESP32-S3
 python sdr_fluent.py                # start (port auto-detected); run_sdr.bat does the same
 python sdr_fluent.py --light        # start with the light theme
 python sdr_fluent.py --lang en      # start in English (ja / en; default: last used, first run: OS language)
@@ -111,8 +131,8 @@ Native USB only sends data once the PC asserts DTR, so `espsdr.py` asserts DTR o
 - Received power over time within one capture (Wi-Fi packet bursts are visible)
 - Wi-Fi channel strip and a highlight of the selected channel width (20/40/80/160 MHz)
 - Click the spectrum or waterfall for a level marker, double-click to tune there (the classic GUI tunes on click)
-- Sample rates 80/40/20/10/8/4 MS/s, FFT 256–2048, analog bandwidth 11–48 MHz
-- AGC and manual gain (0–83), DC removal, LO offset
+- Sample rates 80/40/20/10/8/4 MS/s, FFT 256–2048, analog bandwidth 11–48 MHz (ESP32-C5; for the S3 see [Supported chips](#supported-chips))
+- AGC and manual gain (0–83 on the C5; the board reports its own range), DC removal, LO offset
 - I/Q recording (`.npy`, `.cfile` readable by GNU Radio / inspectrum, and `.json` metadata)
 
 **Band sweep mode** (whole band)
@@ -140,8 +160,8 @@ Native USB only sends data once the PC asserts DTR, so `espsdr.py` asserts DTR o
 Newline-terminated ASCII commands are sent and text replies received. The reply to `CAP16 <n> <rate>` is
 `DATA <n> <crc32> <µs>` followed by `n×2` bytes (signed 8-bit I, −Q repeated), verified with
 CRC32 (zlib compatible). The firmware sends Q negated; `espsdr.py` undoes this, so that frequencies above
-the LO appear above it. Rate indices 0–5 are 80/40/20/10/8/4 MS/s.
-See the upstream README and `docs/rx-controls.md` for details.
+the LO appear above it. Rate indices 0–5 are 80/40/20/10/8/4 MS/s and 6 is 16 MS/s;
+`LIMITS?` reports which ones the chip supports. See [References](#references) for details.
 
 ## How drawing is kept fast
 
@@ -154,10 +174,18 @@ See the upstream README and `docs/rx-controls.md` for details.
 
 This project is based on [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr).
 
-- The firmware running on the ESP32-C5 is the official prebuilt esp-sdr image, used as is (downloaded by `flash_c5.py` from the [official installer](https://espargos.net/espsdr/app/firmware/)).
+- The firmware running on the ESP32-C5 / ESP32-S3 is the official prebuilt esp-sdr image, used as is (downloaded by `flash_c5.py` from the [official installer](https://espargos.net/espsdr/app/firmware/)).
 - The serial protocol in `espsdr.py` (commands, `CAP16` reply format, rate indices etc.) was implemented from the esp-sdr README and `docs/rx-controls.md`.
 
 The esp-sdr firmware is distributed under GPL-3.0. Its source code is available from the repository above.
+
+## References
+
+From the esp-sdr documentation:
+
+- [protocol.md](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/protocol.md): commands, rate codes, and the `(I, -Q)` sample format of `CAP16`
+- [rx-controls.md](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/rx-controls.md): `LIMITS?`, gain, bandwidth per chip, and the measured reception range
+- [Supported chips](https://github.com/ESPARGOS/esp-sdr#supported-chips): bands and sample rates of each chip
 
 ## License
 

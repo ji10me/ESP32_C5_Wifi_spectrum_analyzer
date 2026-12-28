@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Radio core shared by the ESP32-C5 SDR front-ends (sdr_app.py / sdr_fluent.py).
+"""Radio core shared by the ESP32-C5 / S3 SDR front-ends (sdr_app.py / sdr_fluent.py).
 
 Worker is the only code that touches the serial port. Front-ends share a
 config dict with it (read under cfg["lock"]) and receive results on a queue:
@@ -21,6 +21,7 @@ from i18n import tr
 HERE = os.path.dirname(os.path.abspath(__file__))
 WF_ROWS = 200
 SWEEP_RATE_IDX = 0   # 80 MS/s while sweeping
+BW_MHZ = (0, 11, 16, 20, 24, 30, 40, 48, 60)  # analog bandwidth choices, 0 = widest
 # Each sweep step keeps only 10-20 MHz either side of the LO: the passband is
 # flat to about ±22 MHz, and on 5 GHz the LO leaks with a phase-noise skirt of
 # about ±5 MHz. With LOs every 20 MHz every frequency gets one clean look.
@@ -71,6 +72,22 @@ class Worker(threading.Thread):
         with self.cfg["lock"]:
             return {k: v for k, v in self.cfg.items() if k != "lock"}
 
+    def fit_cfg(self, dev, bws):
+        """Replace settings this chip cannot do (from another chip or the command line)."""
+        g0, g1 = (dev.limits.get("gain") or (0, 80))[:2]
+        f0, f1 = dev.chip.tune_mhz
+        with self.cfg["lock"]:
+            c = self.cfg
+            if c["rate"] not in dev.rates:
+                c["rate"] = dev.rates[0]
+            if c["bw"] not in bws:
+                c["bw"] = 0
+            c["manual_gain"] = max(g0, min(g1, c["manual_gain"]))
+            if c["gain"] is not None:
+                c["gain"] = c["manual_gain"]
+            if c["band"] not in dev.chip.bands or not f0 <= c["freq"] <= f1:
+                c.update(band="2.4 GHz", freq=2437, sweep_gen=c["sweep_gen"] + 1)
+
     def apply(self, dev, key, value, fn):
         if self.applied.get(key) != value:
             fn(value)
@@ -85,8 +102,10 @@ class Worker(threading.Thread):
         except (SdrError, serial.SerialException, OSError) as e:
             self.emit({"kind": "error", "msg": str(e), "fatal": True}, False)
             return
+        bws = bw_choices(dev.limits)
+        self.fit_cfg(dev, bws)
         self.emit({"kind": "connected", "port": port, "info": dev.info, "limits": dev.limits,
-                   "max_samples": dev.max_samples}, False)
+                   "max_samples": dev.max_samples, "chip": dev.chip, "rates": dev.rates, "bws": bws}, False)
         errors = 0
         sweep = None
         try:
@@ -203,6 +222,12 @@ def default_cfg():
     return {"lock": threading.Lock(), "mode": "live", "band": "2.4 GHz", "freq": 2437,
             "rate": 0, "nsamp": 4096, "nfft": 512, "bw": 0, "gain": 60, "dc_remove": True,
             "paused": False, "record": False, "sweep_gen": 0, "lo_offset": 0, "manual_gain": 60}
+
+
+def bw_choices(limits):
+    """Entries of BW_MHZ inside the chip's LIMITS? range."""
+    lo, hi = (limits.get("bandwidth") or (0, 0))[:2]
+    return [b for b in BW_MHZ if b == 0 or lo <= b <= hi]
 
 
 def channel_activity(band, f, mean, mx):

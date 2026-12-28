@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""ESP-SDR (ESPARGOS) burst protocol driver for ESP32-C5.
+"""ESP-SDR (ESPARGOS) burst protocol driver for ESP32-C5 and ESP32-S3.
 
 Protocol reference: https://github.com/ESPARGOS/esp-sdr (README, docs/rx-controls.md)
 Newline-terminated ASCII commands, text replies; CAP16 replies carry a
@@ -8,13 +8,21 @@ binary payload of signed 8-bit I/Q (I first, then -Q) verified by CRC32.
 import json
 import time
 import zlib
+from collections import namedtuple
 
 import numpy as np
 import serial
 import serial.tools.list_ports
 
-# Rate index -> nominal sample rate (Hz). The C5 supports indices 0-5.
-RATES = {0: 80_000_000, 1: 40_000_000, 2: 20_000_000, 3: 10_000_000, 4: 8_000_000, 5: 4_000_000}
+# Rate code -> nominal sample rate (Hz). LIMITS? reports which ones a chip supports.
+RATES = {0: 80_000_000, 1: 40_000_000, 2: 20_000_000, 3: 10_000_000, 4: 8_000_000, 5: 4_000_000, 6: 16_000_000}
+RATE_CODES = {f"{v // 1_000_000} MS/s": k for k, v in RATES.items()}  # UI label -> rate code
+
+# INFO id -> what LIMITS? does not report. Every chip accepts FREQ 100-6000, but the S3 was only
+# measured to receive at 1850-2750 MHz (docs/rx-controls.md); elsewhere it returns plain noise.
+Chip = namedtuple("Chip", "name bands tune_mhz")
+CHIPS = {"C5SDR": Chip("ESP32-C5", ("2.4 GHz", "5 GHz"), (100, 6000)),
+         "S3SDR": Chip("ESP32-S3", ("2.4 GHz",), (1850, 2750))}
 
 # USB VIDs commonly used by ESP32 dev boards (Espressif native USB, WCH, Silabs, FTDI).
 _LIKELY_VIDS = {0x303A, 0x1A86, 0x10C4, 0x0403}
@@ -44,9 +52,15 @@ class EspSdr:
         if "SDR" not in self.info:
             self.close()
             raise SdrError(f"{port}: ESP-SDR firmware not found (INFO -> {self.info!r})")
+        self.chip = CHIPS.get(self.info.split()[0])
+        if self.chip is None:
+            self.close()
+            raise SdrError(f"{port}: only ESP32-C5 and ESP32-S3 are supported (INFO -> {self.info!r})")
         self.caps = set(self.cmd("CAPS").split()[1:])
         lim = self.cmd("LIMITS?")
         self.limits = json.loads(lim.split(" ", 1)[1]) if lim.startswith("LIMITS") else {}
+        hz = self.limits.get("rates") or (80_000_000, 40_000_000)
+        self.rates = [k for k, v in RATES.items() if v in hz]
         parts = self.info.split()
         self.max_samples = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 16380
         self.freq_mhz = None
@@ -105,11 +119,11 @@ class EspSdr:
         self.freq_mhz = mhz
 
     def set_bandwidth(self, mhz):
-        """Analog bandwidth in MHz (C5: 11-48). 0 selects the widest setting."""
+        """Analog bandwidth in MHz (C5: 11-48, S3: 13-69). 0 selects the widest setting."""
         self.cmd(f"BANDWIDTH {int(mhz)}")
 
     def set_gain(self, index=None):
-        """None -> hardware AGC, otherwise manual PHY gain index (0-80 on C5)."""
+        """None -> hardware AGC, otherwise manual PHY gain index (range: LIMITS?)."""
         self.cmd("GAIN HARDWARE" if index is None else f"GAIN MANUAL {int(index)}")
 
     def capture(self, n, rate_idx=0):
