@@ -4,6 +4,7 @@
 
 ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、2.4 GHz 帯と 5 GHz 帯の
 スペクトラム・ウォーターフォール・パケットのバーストを PC 上で表示するアプリです。
+ESP32-S3 でも動きます（2.4 GHz 帯のみ。[対応チップ](#対応チップ)を参照）。
 
 - ファームウェア: [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr)（GPL-3.0）の公式ビルド済みイメージ
 - PC アプリ: Python（PySide6 + PySide6-Fluent-Widgets + pyqtgraph。旧版は tkinter + matplotlib）。このリポジトリのコード
@@ -21,7 +22,8 @@ ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、
 
 ## かんたんスタート
 
-**必要なもの**: ESP32-C5 の開発ボード（フラッシュ 2 MB 以上）、USB ケーブル、Python 3.10 以上の PC（Windows で動作確認済み）
+**必要なもの**: ESP32-C5 または ESP32-S3 の開発ボード（フラッシュ 2 MB 以上）、USB ケーブル、Python 3.10 以上の PC
+（C5 は Windows、S3 は macOS で動作確認済み）
 
 1. **ライブラリを入れる**（初回のみ）
    ```powershell
@@ -29,10 +31,13 @@ ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、
    ```
 2. **ボードをつなぐ**: ボードの「USB」端子（ネイティブ USB）を PC につなぎ、デバイスマネージャーなどで COM 番号を確認します。
    **COM 番号は PC によって異なります**（同じ PC でも、つなぐ USB ポートで変わることがあります）。この README の `COM6` / `COM7` は例なので、自分の PC で表示された番号を使ってください。
+   macOS では `/dev/cu.usbmodem101` のような名前です（`ls /dev/cu.usbmodem*` で確認できます）。
 3. **ファームウェアを書き込む**（初回のみ）: 公式イメージを自動でダウンロードし、SHA-256 を確認してから書き込みます。
    ```powershell
    python flash_c5.py COM7      # COM7 は自分のポートに置き換える
+   python flash_c5.py COM7 --chip esp32s3   # ESP32-S3 の場合
    ```
+   ボードに入っているプログラムは上書きされます。チップが `--chip` の指定と違うときは、esptool が書き込まずに停止します。
 4. **起動する**: ポートは自動で見つけます。`run_sdr.bat` をダブルクリックしても起動できます。
    ```powershell
    python sdr_fluent.py
@@ -58,7 +63,7 @@ ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、
 | `espsdr.py` | ESP-SDR シリアルプロトコルのドライバ（`INFO` / `FREQ` / `GAIN` / `BANDWIDTH` / `CAP16` など） |
 | `i18n.py` | 表示言語（日本語 / 英語）の翻訳表と切り替え（両 GUI で共通） |
 | `wifi_channels.py` | 2.4 / 5 GHz の Wi-Fi チャンネル表（20/40/80/160 MHz、U-NII-1〜4） |
-| `flash_c5.py` | ESP32-C5 にファームウェアを書き込むスクリプト（SHA-256 検証つき） |
+| `flash_c5.py` | ESP32-C5 / ESP32-S3 にファームウェアを書き込むスクリプト（SHA-256 検証つき） |
 | `run_sdr.bat` / `run_sdr_classic.bat` | Fluent 版 / 旧版の起動用 |
 | `firmware/` | ファームウェアイメージ（`flash_c5.py` が公式サイトからダウンロード。リポジトリには含めません） |
 | `recordings/` | 「I/Q 保存」で保存した I/Q データ（リポジトリには含めません） |
@@ -73,13 +78,28 @@ ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、
 - **クリック**: マーカーを置き、その周波数・チャンネル・平均レベル・ピーク（dBFS）を表示（受信に合わせて更新。マーカーはドラッグで移動）
 - **ダブルクリック**: その周波数に同調（平均・ピークはリセット）／ **右クリック**: マーカーを消す
 
+## 対応チップ
+
+| | ESP32-C5 | ESP32-S3 |
+| --- | --- | --- |
+| バンド | 2.4 GHz と 5 GHz | 2.4 GHz |
+| サンプルレート | 80/40/20/10/8/4 MS/s | 80/40/16 MS/s |
+| アナログ帯域 | 11〜48 MHz | 13〜69 MHz |
+| アプリの同調範囲 | 100〜6000 MHz | 1850〜2750 MHz |
+| 書き込みコマンド | `flash_c5.py PORT` | `flash_c5.py PORT --chip esp32s3` |
+
+アプリは接続したボードにチップの種類（`INFO`）と対応範囲（`LIMITS?`）を問い合わせ、使える設定だけを表示します。
+ファームウェアは 100〜6000 MHz の周波数を受け付けますが、S3 が実際に受信できるのは 2.4 GHz 付近だけなので
+（[実測範囲](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/rx-controls.md#measured-reception-range)）、アプリで同調範囲を制限しています。
+
 ## 使い方（コマンドの詳細）
 
 以下の `COM6` / `COM7` は、自分の COM 番号に置き換えてください（番号は PC によって異なります）。
 
 ```powershell
 pip install -r requirements.txt     # 初回のみ
-python flash_c5.py COM6             # 初回のみ: ファームウェアをダウンロードして書き込み
+python flash_c5.py COM6             # 初回のみ: ファームウェアをダウンロードして書き込み（ESP32-C5）
+python flash_c5.py COM6 --chip esp32s3  # ESP32-S3 の場合
 python sdr_fluent.py                # 起動（ポートは自動検出）。run_sdr.bat でも可
 python sdr_fluent.py --light        # ライトテーマで起動
 python sdr_fluent.py --lang en      # 英語で起動（ja / en。指定しなければ前回の言語、初回は OS の言語）
@@ -108,8 +128,8 @@ USB（VID 0x303A）のときだけ DTR をオンにします（RTS はオフの�
 - 1 回の取得内の受信電力の時間変化（Wi-Fi パケットのバーストが見える）
 - Wi-Fi チャンネルの帯表示と、選んだチャンネル幅（20/40/80/160 MHz）のハイライト
 - スペクトラムやウォーターフォールをクリックするとマーカーでレベルを表示、ダブルクリックでその周波数へ同調（旧 GUI はクリックで同調）
-- サンプルレート 80/40/20/10/8/4 MS/s、FFT 256〜2048、アナログ帯域 11〜48 MHz
-- AGC と手動ゲイン（0〜83）、DC 除去、LO オフセット
+- サンプルレート 80/40/20/10/8/4 MS/s、FFT 256〜2048、アナログ帯域 11〜48 MHz（ESP32-C5 の場合。S3 は[対応チップ](#対応チップ)を参照）
+- AGC と手動ゲイン（C5 は 0〜83。範囲はボードから取得）、DC 除去、LO オフセット
 - I/Q 保存（`.npy`、GNU Radio / inspectrum で読める `.cfile`、メタデータ `.json`）
 
 **バンドスイープモード**（帯域全体）
@@ -135,9 +155,10 @@ USB（VID 0x303A）のときだけ DTR をオンにします（RTS はオフの�
 ## プロトコル概要（`espsdr.py`）
 
 改行で終わる ASCII コマンドを送り、テキストの応答を受け取ります。`CAP16 <n> <rate>` の応答は
-`DATA <n> <crc32> <µs>` のあとに `n×2` バイト（符号付き 8 bit の I, Q の繰り返し）が続き、
-CRC32（zlib 互換）で検証します。レートのインデックスは 0〜5 が 80/40/20/10/8/4 MS/s です。
-詳細は upstream の README と `docs/rx-controls.md` を参照してください。
+`DATA <n> <crc32> <µs>` のあとに `n×2` バイト（符号付き 8 bit の I, −Q の繰り返し）が続き、
+CRC32（zlib 互換）で検証します。ファームウェアは Q の符号を反転して送るため、`espsdr.py` で元に戻しています
+（戻さないと、スペクトラムが LO を中心に左右反転します）。レートのインデックスは 0〜5 が 80/40/20/10/8/4 MS/s、6 が 16 MS/s です。
+チップが対応するレートは `LIMITS?` で分かります。詳細は[参考資料](#参考資料)を参照してください。
 
 ## 描画の仕組み（高速化）
 
@@ -150,10 +171,18 @@ CRC32（zlib 互換）で検証します。レートのインデックスは 0�
 
 このプロジェクトは [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr) を参考にしています。
 
-- ESP32-C5 側で動くファームウェアは esp-sdr の公式ビルド済みイメージをそのまま使います（[公式インストーラ](https://espargos.net/espsdr/app/firmware/) から `flash_c5.py` でダウンロード）。
+- ESP32-C5 / ESP32-S3 側で動くファームウェアは esp-sdr の公式ビルド済みイメージをそのまま使います（[公式インストーラ](https://espargos.net/espsdr/app/firmware/) から `flash_c5.py` でダウンロード）。
 - `espsdr.py` のシリアルプロトコル（コマンド、`CAP16` の応答形式、レートのインデックスなど）は、esp-sdr の README と `docs/rx-controls.md` をもとに実装しました。
 
 esp-sdr のファームウェアは GPL-3.0 で配布されています。ソースコードは上記のリポジトリから入手できます。
+
+## 参考資料
+
+esp-sdr のドキュメント（英語）:
+
+- [protocol.md](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/protocol.md): コマンド、レートのインデックス、`CAP16` のサンプル形式 `(I, -Q)`
+- [rx-controls.md](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/rx-controls.md): `LIMITS?`、ゲイン、チップごとの帯域、受信できる周波数の実測範囲
+- [Supported chips](https://github.com/ESPARGOS/esp-sdr#supported-chips): チップごとのバンドとサンプルレート
 
 ## ライセンス
 

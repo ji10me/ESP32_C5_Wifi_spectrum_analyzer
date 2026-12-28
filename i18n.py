@@ -184,10 +184,10 @@ EN = {
     "システム": "System",
     "滝表示の配色": "Waterfall colors",
     "このアプリについて": "About",
-    "ESP32-C5 の内蔵 Wi-Fi 6 デュアルバンド無線を SDR として使い、2.4 GHz / 5 GHz 帯を表示します。\n"
+    "ESP32-C5 (2.4 / 5 GHz) または ESP32-S3 (2.4 GHz) の内蔵 Wi-Fi 無線を SDR として使います。\n"
     "ファームウェア: ESPARGOS ESP-SDR (GPL-3.0)  https://github.com/ESPARGOS/esp-sdr\n"
     "dBFS は未校正の相対値です。受信のみで、送信は行いません。":
-        "Uses the built-in Wi-Fi 6 dual-band radio of the ESP32-C5 as an SDR to show the 2.4 GHz / 5 GHz bands.\n"
+        "Uses the built-in Wi-Fi radio of an ESP32-C5 (2.4 / 5 GHz) or ESP32-S3 (2.4 GHz) as an SDR.\n"
         "Firmware: ESPARGOS ESP-SDR (GPL-3.0)  https://github.com/ESPARGOS/esp-sdr\n"
         "dBFS values are uncalibrated relative levels. Receive only; nothing is transmitted.",
     # sdr_app (tkinter)

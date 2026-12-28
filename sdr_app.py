@@ -25,9 +25,9 @@ from matplotlib.figure import Figure  # noqa: E402
 
 import i18n  # noqa: E402
 import wifi_channels as wc  # noqa: E402
-from espsdr import RATES  # noqa: E402
+from espsdr import RATE_CODES, RATES  # noqa: E402
 from i18n import bind, tr  # noqa: E402
-from sdr_core import SWEEP_STEP_MHZ, WF_ROWS, Worker, channel_activity, default_cfg  # noqa: E402
+from sdr_core import BW_MHZ, SWEEP_STEP_MHZ, WF_ROWS, Worker, channel_activity, default_cfg  # noqa: E402
 
 for _f in ("Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP"):
     if any(f.name == _f for f in font_manager.fontManager.ttflist):
@@ -121,8 +121,11 @@ class App:
         self.band_var = tk.StringVar(value="2.4 GHz")
         f = ttk.Frame(s)
         f.pack(fill=tk.X)
-        for b in wc.BANDS:
-            ttk.Radiobutton(f, text=b, value=b, variable=self.band_var, command=self.on_band).pack(side=tk.LEFT)
+        self.band_btns = {b: ttk.Radiobutton(f, text=b, value=b, variable=self.band_var, command=self.on_band)
+                          for b in wc.BANDS}
+        for rb in self.band_btns.values():
+            rb.pack(side=tk.LEFT)
+        self.tune_mhz = (100, 6000)
         self.ch_var = tk.StringVar()
         self.ch_box = ttk.Combobox(s, textvariable=self.ch_var, width=34, state="readonly")
         self.ch_box.pack(fill=tk.X, pady=2)
@@ -145,16 +148,18 @@ class App:
         self.nfft_var = tk.StringVar(value="512")
         self.bw_var = tk.StringVar(value=tr("最大"))
         self.lo_var = tk.StringVar(value="0")
-        rows = [("サンプルレート", self.rate_var, [f"{v // 1_000_000} MS/s" for v in RATES.values()]),
+        rows = [("サンプルレート", self.rate_var, list(RATE_CODES)),
                 ("サンプル数/取得", self.nsamp_var, ["2048", "4096", "8192", "16380"]),
                 ("FFT サイズ", self.nfft_var, ["256", "512", "1024", "2048"]),
-                ("アナログ帯域 [MHz]", self.bw_var, [tr("最大"), "11", "16", "20", "24", "30", "40", "48"]),
+                ("アナログ帯域 [MHz]", self.bw_var, [str(b) if b else tr("最大") for b in BW_MHZ]),
                 ("LO オフセット [MHz]", self.lo_var, ["0", "+12", "-12", "+16", "-16"])]
         for i, (lab, var, vals) in enumerate(rows):
             labelled(ttk.Label(g), lab).grid(row=i, column=0, sticky="w")
             cb = ttk.Combobox(g, textvariable=var, values=vals, width=9, state="readonly")
             if var is self.bw_var:
                 self.bw_box = cb
+            elif var is self.rate_var:
+                self.rate_box = cb
             cb.grid(row=i, column=1, sticky="w", pady=1)
             cb.bind("<<ComboboxSelected>>", lambda _e: self.on_rx())
         self.agc_var = tk.BooleanVar(value=False)
@@ -350,6 +355,25 @@ class App:
         self.reset_display()
         self.setup_bottom()
 
+    def fit_to_chip(self, m):
+        """Offer only what the connected chip can do. Worker.fit_cfg has already corrected cfg."""
+        chip = m["chip"]
+        for b, rb in self.band_btns.items():
+            rb.config(state="normal" if b in chip.bands else "disabled")
+        if self.band_var.get() != self.get_cfg("band"):
+            self.band_var.set(self.get_cfg("band"))
+            self.on_band(set_freq=False)
+        self.tune_mhz = chip.tune_mhz
+        self.freq_var.set(str(self.get_cfg("freq")))
+        self.rate_box.config(values=[label for label, k in RATE_CODES.items() if k in m["rates"]])
+        self.rate_var.set(f"{RATES[self.get_cfg('rate')] // 1_000_000} MS/s")
+        self.bw_box.config(values=[str(b) if b else tr("最大") for b in m["bws"]])
+        self.bw_var.set(str(self.get_cfg("bw") or tr("最大")))
+        if m["limits"].get("gain"):
+            self.gain_scale.config(from_=m["limits"]["gain"][0], to=m["limits"]["gain"][1])
+        self.gain_scale.set(self.get_cfg("manual_gain"))
+        self.root.title(f"{chip.name} Wi-Fi SDR  ({' / '.join(chip.bands)})")
+
     def on_band(self, set_freq=True):
         band = self.band_var.get()
         self.presets = wc.channel_presets(band)
@@ -382,7 +406,7 @@ class App:
             mhz = int(round(float(self.freq_var.get())))
         except ValueError:
             return
-        mhz = max(100, min(6000, mhz))
+        mhz = max(self.tune_mhz[0], min(self.tune_mhz[1], mhz))
         self.freq_var.set(str(mhz))
         band = wc.band_of(mhz)
         if band != self.band_var.get():
@@ -404,7 +428,7 @@ class App:
         self.on_freq()
 
     def on_rx(self):
-        rate = [k for k, v in RATES.items() if f"{v // 1_000_000} MS/s" == self.rate_var.get()][0]
+        rate = RATE_CODES[self.rate_var.get()]
         nsamp = int(self.nsamp_var.get())
         nfft = int(self.nfft_var.get())
         bw = 0 if is_text(self.bw_var.get(), "最大") else int(self.bw_var.get())
@@ -488,8 +512,7 @@ class App:
                     self.set_status(None, "green", f"{m['port']}  {m['info']}")
                     self.logmsg(tr("接続: {port}  {info}").format(port=m["port"], info=m["info"]))
                     self.logmsg(tr("ゲイン {gain}  帯域 {bw}").format(gain=lim.get("gain"), bw=lim.get("bandwidth")))
-                    if lim.get("gain"):
-                        self.gain_scale.config(to=lim["gain"][1])
+                    self.fit_to_chip(m)
                 elif k == "disconnected":
                     self.set_conn("idle")
                     if "red" not in str(self.status.cget("foreground")):
