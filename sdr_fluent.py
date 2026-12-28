@@ -16,8 +16,8 @@ import time
 import numpy as np
 import pyqtgraph as pg
 import serial.tools.list_ports
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (BodyLabel, CaptionLabel, ComboBox, CompactSpinBox, FluentIcon, FluentWindow, InfoBar,
                             NavigationItemPosition, PlainTextEdit, PrimaryPushButton, PushButton,
@@ -948,7 +948,7 @@ class DevicePage(QWidget):
     def open_recordings(self):
         d = os.path.join(HERE, "recordings")
         os.makedirs(d, exist_ok=True)
-        os.startfile(d)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(d))
 
 
 class SettingsPage(QWidget):
