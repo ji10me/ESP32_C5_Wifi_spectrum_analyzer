@@ -24,7 +24,9 @@ FW_DIR = os.path.join(HERE, "firmware")
 
 def fetch(url, path):
     print(f"download {url}")
-    with urllib.request.urlopen(url, timeout=30) as r, open(path, "wb") as f:
+    # the site answers 403 to urllib's default User-Agent
+    req = urllib.request.Request(url, headers={"User-Agent": "flash_c5"})
+    with urllib.request.urlopen(req, timeout=30) as r, open(path, "wb") as f:
         f.write(r.read())
 
 
