@@ -3,7 +3,7 @@
 
 Protocol reference: https://github.com/ESPARGOS/esp-sdr (README, docs/rx-controls.md)
 Newline-terminated ASCII commands, text replies; CAP16 replies carry a
-binary payload of signed 8-bit I/Q (I first, then Q) verified by CRC32.
+binary payload of signed 8-bit I/Q (I first, then -Q) verified by CRC32.
 """
 import json
 import time
@@ -127,7 +127,8 @@ class EspSdr:
         if zlib.crc32(payload) != int(crc, 16):
             raise SdrError("capture: CRC mismatch")
         iq = np.frombuffer(payload, dtype=np.int8).astype(np.float32) / 128.0
-        return (iq[0::2] + 1j * iq[1::2]).astype(np.complex64)
+        # The firmware sends (I, -Q); undo it, or the spectrum is mirrored around the LO.
+        return (iq[0::2] - 1j * iq[1::2]).astype(np.complex64)
 
 
 def find_device(log=print):

@@ -138,8 +138,9 @@ Native USB only sends data once the PC asserts DTR, so `espsdr.py` asserts DTR o
 ## Protocol overview (`espsdr.py`)
 
 Newline-terminated ASCII commands are sent and text replies received. The reply to `CAP16 <n> <rate>` is
-`DATA <n> <crc32> <µs>` followed by `n×2` bytes (signed 8-bit I, Q repeated), verified with
-CRC32 (zlib compatible). Rate indices 0–5 are 80/40/20/10/8/4 MS/s.
+`DATA <n> <crc32> <µs>` followed by `n×2` bytes (signed 8-bit I, −Q repeated), verified with
+CRC32 (zlib compatible). The firmware sends Q negated; `espsdr.py` undoes this, so that frequencies above
+the LO appear above it. Rate indices 0–5 are 80/40/20/10/8/4 MS/s.
 See the upstream README and `docs/rx-controls.md` for details.
 
 ## How drawing is kept fast
